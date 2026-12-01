@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.db
+.env
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+
+# CI-воркфлоу держим локально: токен без scope workflow
+.github/workflows/

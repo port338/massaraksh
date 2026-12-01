@@ -1,0 +1,16 @@
+services:
+  maskgate:
+    build: .
+    ports:
+      - "127.0.0.1:8090:8090"
+    environment:
+      MASKGATE_UPSTREAM: ${MASKGATE_UPSTREAM:-https://api.openai.com/v1}
+      MASKGATE_VAULT_KEY: ${MASKGATE_VAULT_KEY:?set MASKGATE_VAULT_KEY in .env}
+      MASKGATE_VAULT_DB: /data/vault.db
+      MASKGATE_NER: "0"
+    volumes:
+      - maskgate-data:/data
+    restart: unless-stopped
+
+volumes:
+  maskgate-data:
