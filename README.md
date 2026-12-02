@@ -61,6 +61,23 @@ curl http://127.0.0.1:8090/v1/chat/completions \
 
 Провайдер получит `[[PERSON_…]]` и `[[EMAIL_…]]`, вы — ответ с настоящим адресом.
 
+### Как служба (systemd, user-level)
+
+```bash
+# ключи и настройки — в отдельный файл, не в юнит
+install -m 600 /dev/null ~/.openclaw/secrets/massaraksh.env
+cat > ~/.openclaw/secrets/massaraksh.env <<'ENV'
+MASSARAKSH_VAULT_KEY=<32 байта hex>
+MASSARAKSH_UPSTREAM=https://api.deepseek.com/v1
+MASSARAKSH_NER=1
+MASSARAKSH_LANG=ru
+MASSARAKSH_VAULT_DB=~/.openclaw/state/massaraksh-vault.db
+ENV
+
+systemctl --user enable --now massaraksh.service   # юнит см. docs/massaraksh.service
+loginctl enable-linger $USER                       # автозапуск без входа в систему
+```
+
 ### Docker
 
 ```bash

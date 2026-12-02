@@ -1,0 +1,15 @@
+[Unit]
+Description=Massaraksh — reversible PII pseudonymization proxy for LLM APIs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/openclaw/.openclaw/workspace/projects/massaraksh
+EnvironmentFile=/home/openclaw/.openclaw/secrets/massaraksh.env
+ExecStart=/home/openclaw/.openclaw/workspace/projects/massaraksh/.venv/bin/uvicorn massaraksh.proxy:app --host 127.0.0.1 --port 8091
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
