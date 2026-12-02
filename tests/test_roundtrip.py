@@ -1,8 +1,8 @@
 import json
 
-from maskgate.mask import (StreamRestorer, mask_messages, mask_text,
+from massaraksh.mask import (StreamRestorer, mask_messages, mask_text,
                            restore_deep, restore_text)
-from maskgate.vault import Vault
+from massaraksh.vault import Vault
 
 TEXT = "Иван Петров (ivan@example.com, +7 916 123-45-67) оплатил картой 4111 1111 1111 1111"
 

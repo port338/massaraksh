@@ -1,4 +1,4 @@
-from maskgate.detect import (CARD, EMAIL, INN_RU, IP, PHONE, SNILS_RU, detect,
+from massaraksh.detect import (CARD, EMAIL, INN_RU, IP, PHONE, SNILS_RU, detect,
                              inn_ok, luhn_ok, snils_ok)
 
 

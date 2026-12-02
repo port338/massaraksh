@@ -1,4 +1,4 @@
-"""maskgate — обезличивание запросов к LLM с обратимым восстановлением."""
+"""massaraksh — обезличивание запросов к LLM с обратимым восстановлением."""
 from .detect import Entity, detect  # noqa: F401
 from .mask import (MaskResult, StreamRestorer, mask_messages, mask_text,  # noqa: F401
                    restore_deep, restore_text)

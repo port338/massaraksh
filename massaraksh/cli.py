@@ -1,8 +1,8 @@
 """CLI: mask / restore / serve.
 
-    maskgate mask "Иван Петров, ivan@example.com, +7 916 123-45-67"
-    maskgate restore "[[PERSON_7f3a9c]] написал на [[EMAIL_1b2c3d]]" --session s1
-    maskgate serve --port 8090 --upstream https://api.deepseek.com/v1
+    massaraksh mask "Иван Петров, ivan@example.com, +7 916 123-45-67"
+    massaraksh restore "[[PERSON_7f3a9c]] написал на [[EMAIL_1b2c3d]]" --session s1
+    massaraksh serve --port 8090 --upstream https://api.deepseek.com/v1
 """
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from .vault import Vault
 
 
 def _vault() -> Vault:
-    return Vault(key=os.environ.get("MASKGATE_VAULT_KEY"),
-                 db_path=os.environ.get("MASKGATE_VAULT_DB") or None)
+    return Vault(key=os.environ.get("MASSARAKSH_VAULT_KEY"),
+                 db_path=os.environ.get("MASSARAKSH_VAULT_DB") or None)
 
 
 def cmd_mask(args: argparse.Namespace) -> int:
@@ -40,15 +40,15 @@ def cmd_restore(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    os.environ.setdefault("MASKGATE_UPSTREAM", args.upstream)
-    os.environ.setdefault("MASKGATE_NER", "0" if args.no_ner else "1")
+    os.environ.setdefault("MASSARAKSH_UPSTREAM", args.upstream)
+    os.environ.setdefault("MASSARAKSH_NER", "0" if args.no_ner else "1")
     import uvicorn
-    uvicorn.run("maskgate.proxy:app", host=args.host, port=args.port, log_level="info")
+    uvicorn.run("massaraksh.proxy:app", host=args.host, port=args.port, log_level="info")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="maskgate", description=__doc__)
+    parser = argparse.ArgumentParser(prog="massaraksh", description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_mask = sub.add_parser("mask", help="обезличить текст")
@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve = sub.add_parser("serve", help="запустить прокси")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8090)
-    p_serve.add_argument("--upstream", default=os.environ.get("MASKGATE_UPSTREAM",
+    p_serve.add_argument("--upstream", default=os.environ.get("MASSARAKSH_UPSTREAM",
                                                               "https://api.openai.com/v1"))
     p_serve.add_argument("--no-ner", action="store_true")
     p_serve.set_defaults(func=cmd_serve)

@@ -6,7 +6,7 @@
 видит только псевдонимы.
 
 Запуск:
-    uvicorn maskgate.proxy:app --host 127.0.0.1 --port 8090
+    uvicorn massaraksh.proxy:app --host 127.0.0.1 --port 8090
 """
 from __future__ import annotations
 
@@ -23,23 +23,23 @@ from .mask import (StreamRestorer, mask_messages, mask_text, restore_deep,
                    restore_text)
 from .vault import Vault
 
-UPSTREAM = os.environ.get("MASKGATE_UPSTREAM", "https://api.openai.com/v1").rstrip("/")
+UPSTREAM = os.environ.get("MASSARAKSH_UPSTREAM", "https://api.openai.com/v1").rstrip("/")
 VAULT = Vault(
-    key=os.environ.get("MASKGATE_VAULT_KEY"),
-    ttl_seconds=int(os.environ.get("MASKGATE_TTL", "3600")),
-    db_path=os.environ.get("MASKGATE_VAULT_DB") or None,
+    key=os.environ.get("MASSARAKSH_VAULT_KEY"),
+    ttl_seconds=int(os.environ.get("MASSARAKSH_TTL", "3600")),
+    db_path=os.environ.get("MASSARAKSH_VAULT_DB") or None,
 )
-USE_NER = os.environ.get("MASKGATE_NER", "1") != "0"
-LANGUAGE = os.environ.get("MASKGATE_LANG", "en")
-CLIENT_KEY = os.environ.get("MASKGATE_CLIENT_KEY")  # если задан — требуем от клиентов
-TIMEOUT = float(os.environ.get("MASKGATE_TIMEOUT", "120"))
+USE_NER = os.environ.get("MASSARAKSH_NER", "1") != "0"
+LANGUAGE = os.environ.get("MASSARAKSH_LANG", "en")
+CLIENT_KEY = os.environ.get("MASSARAKSH_CLIENT_KEY")  # если задан — требуем от клиентов
+TIMEOUT = float(os.environ.get("MASSARAKSH_TIMEOUT", "120"))
 
-app = FastAPI(title="maskgate", version="0.1.0",
+app = FastAPI(title="Massaraksh", version="0.1.0",
               description="Reversible PII pseudonymization proxy for LLM APIs")
 
 
 def _session(headers: dict, body: dict | None = None) -> str:
-    sid = headers.get("x-maskgate-session") or headers.get("X-Maskgate-Session")
+    sid = headers.get("x-massaraksh-session") or headers.get("X-Massaraksh-Session")
     if not sid and body:
         sid = body.get("user")
     return sid or "default"
@@ -47,7 +47,7 @@ def _session(headers: dict, body: dict | None = None) -> str:
 
 def _check_client(key: str | None) -> None:
     if CLIENT_KEY and key != CLIENT_KEY:
-        raise HTTPException(status_code=401, detail="invalid maskgate client key")
+        raise HTTPException(status_code=401, detail="invalid massaraksh client key")
 
 
 @app.get("/healthz")
@@ -84,8 +84,8 @@ async def models(authorization: str | None = Header(default=None)):
 
 @app.post("/v1/chat/completions")
 async def chat(request: Request, authorization: str | None = Header(default=None),
-               x_maskgate_key: str | None = Header(default=None)):
-    _check_client(x_maskgate_key)
+               x_massaraksh_key: str | None = Header(default=None)):
+    _check_client(x_massaraksh_key)
     body: dict[str, Any] = await request.json()
     sid = _session(dict(request.headers), body)
 
@@ -98,7 +98,7 @@ async def chat(request: Request, authorization: str | None = Header(default=None
     if authorization:
         headers["Authorization"] = authorization
     else:
-        upstream_key = os.environ.get("MASKGATE_UPSTREAM_KEY")
+        upstream_key = os.environ.get("MASSARAKSH_UPSTREAM_KEY")
         if upstream_key:
             headers["Authorization"] = f"Bearer {upstream_key}"
 
@@ -115,8 +115,8 @@ async def chat(request: Request, authorization: str | None = Header(default=None
                 if "tool_calls" in msg:
                     msg["tool_calls"] = restore_deep(msg["tool_calls"], sid, VAULT)
         resp = JSONResponse(data, status_code=r.status_code)
-        resp.headers["X-Maskgate-Entities"] = str(count)
-        resp.headers["X-Maskgate-Ms"] = str(int((time.time() - started) * 1000))
+        resp.headers["X-Massaraksh-Entities"] = str(count)
+        resp.headers["X-Massaraksh-Ms"] = str(int((time.time() - started) * 1000))
         return resp
 
     # --- потоковый режим ---
@@ -164,7 +164,7 @@ async def chat(request: Request, authorization: str | None = Header(default=None
                     yield "data: " + json.dumps(obj, ensure_ascii=False) + "\n\n"
 
     return StreamingResponse(upstream_stream(), media_type="text/event-stream",
-                             headers={"X-Maskgate-Entities": str(count),
+                             headers={"X-Massaraksh-Entities": str(count),
                                       "Cache-Control": "no-cache"})
 
 

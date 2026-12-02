@@ -51,7 +51,7 @@ class Vault:
 
     def __init__(self, key: str | bytes | None = None, ttl_seconds: int = 3600,
                  max_entries: int = 5000, db_path: str | None = None) -> None:
-        raw = key or os.environ.get("MASKGATE_VAULT_KEY") or secrets.token_hex(32)
+        raw = key or os.environ.get("MASSARAKSH_VAULT_KEY") or secrets.token_hex(32)
         material = raw.encode() if isinstance(raw, str) else raw
         # 44 символа — это уже готовая Fernet-строка (base64 от 32 байт).
         if len(material) == 44:

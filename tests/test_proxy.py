@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from maskgate import proxy
+from massaraksh import proxy
 
 
 class AsyncChunks(httpx.AsyncByteStream):
@@ -61,7 +61,7 @@ def test_non_stream_masks_and_restores(client):
     r = client.post("/v1/chat/completions",
                     json={"model": "x", "messages": [
                         {"role": "user", "content": "мой адрес ivan@example.com"}]},
-                    headers={"X-Maskgate-Session": "t1"})
+                    headers={"X-Massaraksh-Session": "t1"})
     assert r.status_code == 200
     sent = json.dumps(client.seen["body"], ensure_ascii=False)
     assert "ivan@example.com" not in sent          # провайдер не увидел почту
@@ -73,7 +73,7 @@ def test_stream_restores_split_token(client):
     with client.stream("POST", "/v1/chat/completions",
                        json={"model": "x", "stream": True,
                              "messages": [{"role": "user", "content": "почта ivan@example.com"}]},
-                       headers={"X-Maskgate-Session": "t1"}) as r:
+                       headers={"X-Massaraksh-Session": "t1"}) as r:
         text = "".join(r.iter_text())
     assert "[[EMAIL_" not in text
     assert "ivan@example.com" in text
@@ -82,7 +82,7 @@ def test_stream_restores_split_token(client):
 def test_session_isolation(client):
     client.post("/v1/chat/completions",
                 json={"model": "x", "messages": [{"role": "user", "content": "ivan@example.com"}]},
-                headers={"X-Maskgate-Session": "t1"})
+                headers={"X-Massaraksh-Session": "t1"})
     assert "ivan@example.com" not in json.dumps(client.seen["body"], ensure_ascii=False)
 
 

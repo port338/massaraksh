@@ -10,3 +10,6 @@ build/
 
 # CI-воркфлоу держим локально: токен без scope workflow
 .github/workflows/
+
+# CI-воркфлоу держим локально: токен без scope workflow
+.github/workflows/
