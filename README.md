@@ -1,5 +1,7 @@
 # Massaraksh
 
+**Русский** · [English](#english)
+
 **Обратимый прокси-обезличиватель для LLM: модель видит псевдонимы, вы — настоящие данные.**
 
 `massaraksh` встаёт между вашим приложением и любым OpenAI-совместимым API (OpenAI, DeepSeek,
@@ -193,3 +195,200 @@ pytest -q      # 20 тестов: детекторы, круговое прео�
 ## Лицензия
 
 MIT. См. [LICENSE](LICENSE).
+
+---
+
+# English
+
+**Reversible PII pseudonymization proxy for LLM APIs: the model sees aliases, you keep the real data.**
+
+`massaraksh` sits between your application and any OpenAI-compatible API (OpenAI, DeepSeek,
+Anthropic through a compatible gateway, local models). On the way out it detects personal data
+and replaces it with tokens such as `[[EMAIL_e36d48ce]]`; on the way back it substitutes the real
+values. The provider never receives emails, phone numbers, card numbers or tax IDs — yet the
+answer remains meaningful and usable.
+
+```
+app ──► massaraksh ──► provider
+          │  "Ivan, ivan@example.com"
+          │  → "[[PERSON_7f3a9c]], [[EMAIL_e36d48ce]]"
+          ▼
+        vault (HMAC tokens,
+        encrypted SQLite)
+```
+
+Only `base_url` changes. Neither the SDK nor the request format needs touching.
+
+## Why
+
+When you send a request to a cloud model, you hand over everything inside it: client names,
+emails, phones, card numbers, tax IDs, fragments of contracts. Formally that is a transfer of
+personal data to a third party. Masking on the way in without restoring breaks the answer: the
+model writes `[[EMAIL_1]]` instead of the address, and the result cannot be shown to the user.
+
+`massaraksh` solves both halves: **pseudonymize before sending** and **restore afterwards**.
+
+## Features
+
+- **OpenAI-compatible proxy**: `POST /v1/chat/completions`, `GET /v1/models`, streaming (SSE).
+- **Reversibility**: mappings live in a per-session vault; the same person within a session always
+  gets the same token, so the model keeps track of who is who.
+- **Stream-safe restoration**: `[[EMAIL_…]]` may arrive split across 2–3 chunks — the restorer holds
+  a tail buffer and never emits half a token to the client.
+- **Tool calls**: function arguments are masked and restored just like plain text.
+- **Per-type policies**: `tokenize` (default), `redact` (`[EMAIL]`), `allow`.
+- **Detectors**: regular expressions with validators (Luhn for cards, checksums for Russian INN and
+  SNILS) plus optional NER through Microsoft Presidio.
+- **No leaks**: real values never reach the logs; SQLite stores ciphertext only (Fernet).
+
+## Quick start
+
+```bash
+pip install -e .
+export MASSARAKSH_VAULT_KEY="$(python -c 'import secrets;print(secrets.token_hex(32))')"
+
+# start the proxy in front of DeepSeek
+massaraksh serve --port 8090 --upstream https://api.deepseek.com/v1
+
+# client: only base_url and the key
+curl http://127.0.0.1:8090/v1/chat/completions \
+  -H "Authorization: Bearer $DEEPSEEK_API_KEY" \
+  -H "X-Massaraksh-Session: user-42" \
+  -d '{"model":"deepseek-chat","messages":[{"role":"user","content":"Write to Ivan at ivan@example.com"}]}'
+```
+
+The provider receives `[[PERSON_…]]` and `[[EMAIL_…]]`; you get the answer with the real address.
+
+### As a service (systemd, user-level)
+
+```bash
+# keep secrets out of the unit file
+install -m 600 /dev/null ~/.openclaw/secrets/massaraksh.env
+cat > ~/.openclaw/secrets/massaraksh.env <<'ENV'
+MASSARAKSH_VAULT_KEY=<32 bytes hex>
+MASSARAKSH_UPSTREAM=https://api.deepseek.com/v1
+MASSARAKSH_NER=1
+MASSARAKSH_LANG=ru
+MASSARAKSH_VAULT_DB=~/.openclaw/state/massaraksh-vault.db
+ENV
+
+systemctl --user enable --now massaraksh.service   # unit: docs/massaraksh.service
+loginctl enable-linger $USER                       # start without an interactive login
+```
+
+### Docker
+
+```bash
+docker compose up -d
+# proxy on 127.0.0.1:8090, vault key comes from .env
+```
+
+### CLI without the proxy
+
+```bash
+massaraksh mask "Ivan Petrov, ivan@example.com, +7 916 123-45-67, INN 7707083893"
+# Ivan Petrov, [[EMAIL_e36d48ce]], [[PHONE_a4985eac]], INN [[INN_RU_436aa2e3]]
+```
+
+Personal names require NER:
+
+```bash
+pip install -e ".[ner]"
+python -m spacy download ru_core_news_sm      # Russian model
+export MASSARAKSH_LANG=ru                     # this is the default
+```
+
+Without NER the following are still detected: emails, phones, cards, IBANs, IPs, API keys,
+Russian INN, SNILS and passport numbers.
+
+> **Pitfall on older CPUs:** if numpy fails with `X86_V2 ... your machine doesn't support`,
+> run `pip install "numpy<2"` — numpy 2.x wheels require the x86-64-v2 baseline.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MASSARAKSH_UPSTREAM` | `https://api.openai.com/v1` | provider endpoint |
+| `MASSARAKSH_UPSTREAM_KEY` | — | provider key used when the client sends none |
+| `MASSARAKSH_VAULT_KEY` | random | master key for tokens and vault encryption |
+| `MASSARAKSH_VAULT_DB` | in-memory | SQLite path to keep sessions across restarts |
+| `MASSARAKSH_TTL` | `3600` | session lifetime, seconds |
+| `MASSARAKSH_NER` | `1` | `0` — regular expressions only |
+| `MASSARAKSH_LANG` | `ru` | NER language (`en` for English) |
+| `MASSARAKSH_CLIENT_KEY` | — | if set, clients must send `X-Massaraksh-Key` |
+
+The session is selected by the `X-Massaraksh-Session` header (or the `user` field). Different
+sessions never see each other's tokens.
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/v1/chat/completions` | main proxy (stream and non-stream) |
+| GET | `/v1/models` | pass-through for the model list |
+| POST | `/v1/mask` | utility: mask text, return per-type counts |
+| POST | `/v1/restore` | utility: restore values |
+| DELETE | `/v1/sessions/{id}` | drop a session and its mappings |
+| GET | `/healthz` | status, number of sessions and entries |
+
+Responses carry `X-Massaraksh-Entities` (how many substitutions) and `X-Massaraksh-Ms`.
+The values themselves are never logged.
+
+## How it compares
+
+Project data as of 2026-12-02 (GitHub API).
+
+| Project | Type | Reversible | Streaming | License | Notes |
+|---|---|---|---|---|---|
+| **massaraksh** (this) | self-hosted OpenAI-compatible proxy | yes: session vault, HMAC tokens, encryption | yes, split tokens restored | MIT | no UI or admin panel; NER is optional Presidio |
+| [PII Guard](https://github.com/watt-mind/pii-guard) | proxy + dashboard | yes: keyed placeholders restored in stream and tool calls | yes | Apache-2.0 | closest in spirit; answers through "Muse Spark 1.3" (Meta Model API) by default, young project (17★) |
+| [occludra/gateway](https://github.com/occludra/gateway) | self-hosted proxy | **no** (one-way redaction) | yes | Apache-2.0 | Presidio + prompt-injection blocking + SIEM; enterprise features cloud-only |
+| [pii-airlock](https://github.com/matinfo-tech/pii-airlock) | CLI + local gateway | yes: placeholders + restore | partial | MIT | small project (4★), YAML config, many languages |
+| [llm-anonymizer](https://github.com/janos-gyorgy/llm-anonymizer) | library/CLI | yes | no | MIT | minimal example, 0★ |
+| [Presidio](https://github.com/data-privacy-stack/presidio) | detection framework | yes: Encrypt/Decrypt operators (AES) | no | MIT | not a proxy: you build the transport (12k★) |
+| [LLM Guard](https://github.com/protectai/llm-guard) | scanner library | **no** (Anonymize is one-way) | no | MIT | 3.2k★, good as a detector |
+| LiteLLM + Presidio guardrail | gateway with a guardrail | partial | yes | Apache-2.0 | known end-to-end masking bug ([#22821](https://github.com/BerriAI/litellm/issues/22821)) |
+| Skyflow for GenAI | SaaS privacy vault | yes (detokenization in vault) | yes | proprietary | enterprise, vendor lock-in |
+| Limina (ex-Private AI) | container/cloud | synthetic substitution | yes | proprietary | 50+ entity types, 52 languages |
+
+**Conclusion.** Ready-made options exist, but none closes the task out of the box without
+compromises: one has restoration but is young and routes through someone else's model; another is
+production-grade but redacts one way only; Presidio is an excellent detector but not a proxy.
+Hence this project: a thin layer you can read in one evening, host yourself, and trust with
+nothing but the provider you choose.
+
+## Limitations and threats
+
+- **Names are not masked without NER.** Regexes cannot catch proper names reliably — install
+  `.[ner]` and set `MASSARAKSH_LANG=ru`.
+- **The model can "break" a token**: reorder it, translate it, insert a space. Restoration then
+  fails and the answer keeps `[[EMAIL_…]]`. It is visible and safe (no leak), but ugly. Retry or
+  post-process.
+- **Prompt injection**: ask the model to "list all tokens" and it will — harmless without the
+  values. Do not mask text that already contains tokens.
+- **`MASSARAKSH_VAULT_KEY` is the protection.** A leaked key plus the database means full
+  re-identification. Keep the key outside the repository and outside the database backup.
+- **Performance**: ~1–3 ms per 1 KB of text without NER; with Presidio, tens of milliseconds —
+  enable NER for short prompts or run it as a separate service.
+
+## Verified against a live model
+
+DeepSeek `deepseek-chat` through the proxy, with a name, email, phone, INN and card in the text:
+
+- the model received `[[PERSON_741a834a]], [[EMAIL_41effb69]], [[PHONE_0aca17a7]]`;
+- the client got the real address back, no tokens left;
+- full round trip **1.9 s**; on short prompts overhead is within noise
+  (1.03–1.14 s direct vs 1.05–1.16 s through the proxy);
+- if the model strips the brackets (`EMAIL_41effb69` without `[[ ]]`), restoration still works:
+  a value is substituted only when the token matches the vault exactly.
+
+## Tests
+
+```bash
+pip install -e ".[dev]"
+pytest -q      # 20 tests: detectors, round trip, split tokens, proxy
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
