@@ -142,20 +142,19 @@ def _spans_from_regex(text: str) -> list[Entity]:
 def _presidio_entities(text: str, language: str = "en") -> list[Entity]:
     """NER через Presidio, если он установлен. Молча возвращает [] иначе."""
     try:
-        from presidio_analyzer import AnalyzerEngine  # type: ignore
+        from .ner import get_analyzer
     except Exception:
         return []
-    global _analyzer
+    analyzer = get_analyzer(language)
+    if analyzer is None:
+        return []
     try:
-        _analyzer
-    except NameError:
-        _analyzer = AnalyzerEngine()  # noqa: F821
-    try:
-        results = _analyzer.analyze(text=text, language=language)
+        results = analyzer.analyze(text=text, language=language)
     except Exception:
         return []
     mapping = {"PERSON": PERSON, "EMAIL_ADDRESS": EMAIL, "PHONE_NUMBER": PHONE,
-               "CREDIT_CARD": CARD, "IP_ADDRESS": IP, "IBAN_CODE": IBAN}
+               "CREDIT_CARD": CARD, "IP_ADDRESS": IP, "IBAN_CODE": IBAN,
+               "RU_PERSON": PERSON}
     out = []
     for r in results:
         etype = mapping.get(r.entity_type)
@@ -183,6 +182,23 @@ def _dedupe(entities: Iterable[Entity]) -> list[Entity]:
     return result
 
 
+def merge_person_spans(text: str, entities: list[Entity]) -> list[Entity]:
+    """Склеивает соседние PERSON-спаны: «Иван» + «Петров» → «Иван Петров».
+
+    NER иногда режет имя на части; если маскировать их по отдельности, получаются
+    два разных псевдонима для одного человека и модель теряет связность.
+    """
+    merged: list[Entity] = []
+    for e in entities:
+        if (merged and e.type == PERSON and merged[-1].type == PERSON
+                and text[merged[-1].end:e.start].strip() == ""):
+            prev = merged[-1]
+            merged[-1] = Entity(PERSON, text[prev.start:e.end], prev.start, e.end)
+        else:
+            merged.append(e)
+    return merged
+
+
 def detect(text: str, types: Iterable[str] | None = None, use_ner: bool = True,
            language: str = "en") -> list[Entity]:
     """Находит сущности в тексте. Возвращает отсортированный список без пересечений."""
@@ -190,4 +206,4 @@ def detect(text: str, types: Iterable[str] | None = None, use_ner: bool = True,
     entities = [e for e in _spans_from_regex(text) if e.type in allowed]
     if use_ner and PERSON in allowed:
         entities += [e for e in _presidio_entities(text, language) if e.type in allowed]
-    return _dedupe(entities)
+    return merge_person_spans(text, _dedupe(entities))

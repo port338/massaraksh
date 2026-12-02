@@ -15,7 +15,13 @@ from typing import Iterable
 from .detect import Entity, detect
 from .vault import MAX_TOKEN_LEN, TOKEN_PREFIX, TOKEN_SUFFIX, Vault
 
-TOKEN_RE = re.compile(re.escape(TOKEN_PREFIX) + r"[A-Z_]+_[0-9a-f]{4,12}" + re.escape(TOKEN_SUFFIX))
+# Токен в ответе модели может прийти без скобок: «[[EMAIL_1a2b]]» → «EMAIL_1a2b».
+# Поэтому ищем оба варианта и подставляем значение только если такой токен есть в vault.
+TOKEN_RE = re.compile(r"(?:" + re.escape(TOKEN_PREFIX) + r")?[A-Z][A-Z_]{1,15}_[0-9a-f]{4,12}(?:" + re.escape(TOKEN_SUFFIX) + r")?")
+# Хвост, который может оказаться недописанным токеном без скобок:
+# либо уже есть hex-часть, либо тип закончился ровно на подчёркивании.
+KNOWN_TYPES = ("EMAIL|PHONE|CARD|IBAN|IP|API_KEY|PERSON|PASSPORT_RU|INN_RU|SNILS_RU|SECRET")
+BARE_TOKEN_TAIL = re.compile(r"(?:[A-Z][A-Z_]{1,15}_[0-9a-f]{1,12}|(?:" + KNOWN_TYPES + r")_)$")
 
 
 @dataclass
@@ -62,8 +68,13 @@ def mask_text(text: str, session_id: str, vault: Vault, *,
 def restore_text(text: str, session_id: str, vault: Vault) -> str:
     """Подставляет настоящие значения вместо токенов (непотоковый случай)."""
     def _sub(m: re.Match[str]) -> str:
-        value = vault.lookup(m.group(0), session_id)
-        return value if value is not None else m.group(0)
+        raw = m.group(0)
+        bare = raw.strip("[]")
+        for candidate in (raw, f"{TOKEN_PREFIX}{bare}{TOKEN_SUFFIX}"):
+            value = vault.lookup(candidate, session_id)
+            if value is not None:
+                return value
+        return raw
     return TOKEN_RE.sub(_sub, text)
 
 
@@ -98,6 +109,11 @@ class StreamRestorer:
                 head, self._buf = self._buf, ""
         elif self._buf.endswith("["):
             head, self._buf = self._buf[:-1], self._buf[-1:]
+        elif BARE_TOKEN_TAIL.search(self._buf):
+            # хвост похож на недописанный токен без скобок — придержим его
+            m = BARE_TOKEN_TAIL.search(self._buf)
+            cut = m.start()
+            head, self._buf = self._buf[:cut], self._buf[cut:]
         else:
             head, self._buf = self._buf, ""
         return restore_text(head, self.session_id, self.vault)

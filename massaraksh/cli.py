@@ -22,7 +22,8 @@ def _vault() -> Vault:
 
 def cmd_mask(args: argparse.Namespace) -> int:
     vault = _vault()
-    res = mask_text(args.text, args.session, vault, use_ner=not args.no_ner)
+    res = mask_text(args.text, args.session, vault, use_ner=not args.no_ner,
+                    language=args.lang)
     if args.json:
         print(json.dumps({"text": res.text,
                           "entities": [{"type": e.type, "start": e.start, "end": e.end}
@@ -42,6 +43,7 @@ def cmd_restore(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     os.environ.setdefault("MASSARAKSH_UPSTREAM", args.upstream)
     os.environ.setdefault("MASSARAKSH_NER", "0" if args.no_ner else "1")
+    os.environ.setdefault("MASSARAKSH_LANG", args.lang)
     import uvicorn
     uvicorn.run("massaraksh.proxy:app", host=args.host, port=args.port, log_level="info")
     return 0
@@ -55,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     p_mask.add_argument("text")
     p_mask.add_argument("--session", default="cli")
     p_mask.add_argument("--no-ner", action="store_true")
+    p_mask.add_argument("--lang", default=os.environ.get("MASSARAKSH_LANG", "ru"))
     p_mask.add_argument("--json", action="store_true")
     p_mask.set_defaults(func=cmd_mask)
 
@@ -69,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--upstream", default=os.environ.get("MASSARAKSH_UPSTREAM",
                                                               "https://api.openai.com/v1"))
     p_serve.add_argument("--no-ner", action="store_true")
+    p_serve.add_argument("--lang", default=os.environ.get("MASSARAKSH_LANG", "ru"))
     p_serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args(argv)

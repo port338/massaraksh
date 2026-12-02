@@ -30,7 +30,7 @@ VAULT = Vault(
     db_path=os.environ.get("MASSARAKSH_VAULT_DB") or None,
 )
 USE_NER = os.environ.get("MASSARAKSH_NER", "1") != "0"
-LANGUAGE = os.environ.get("MASSARAKSH_LANG", "en")
+LANGUAGE = os.environ.get("MASSARAKSH_LANG", "ru")
 CLIENT_KEY = os.environ.get("MASSARAKSH_CLIENT_KEY")  # если задан — требуем от клиентов
 TIMEOUT = float(os.environ.get("MASSARAKSH_TIMEOUT", "120"))
 

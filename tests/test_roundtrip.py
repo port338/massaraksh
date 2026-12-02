@@ -87,3 +87,20 @@ def test_no_plaintext_in_vault_db(tmp_path):
     vault.tokenize("EMAIL", "ivan@example.com", "s1")
     blob = db.read_bytes()
     assert b"ivan@example.com" not in blob
+
+
+def test_restore_tolerates_stripped_brackets():
+    """Модели иногда срезают «[[» и «]]» — значение всё равно должно вернуться."""
+    vault = make_vault()
+    token = vault.tokenize("EMAIL", "ivan@example.com", "s1")
+    bare = token.strip("[]")
+    assert restore_text(f"почта: {bare}", "s1", vault) == "почта: ivan@example.com"
+
+
+def test_bare_token_split_across_chunks():
+    vault = make_vault()
+    token = vault.tokenize("PHONE", "+79161234567", "s1").strip("[]")
+    sr = StreamRestorer("s1", vault)
+    cut = len(token) - 3
+    out = sr.feed("тел. " + token[:cut]) + sr.feed(token[cut:] + " — звони") + sr.flush()
+    assert out == "тел. +79161234567 — звони"
