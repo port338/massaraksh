@@ -167,8 +167,16 @@ export MASSARAKSH_LANG=ru                     # теперь это значен
 - **Модель может «сломать» токен**: переставить, перевести, добавить пробел внутри. Тогда
   восстановление не сработает и в ответе останется `[[EMAIL_…]]`. Это заметно и безопасно
   (утечки нет), но некрасиво. Лечится повтором или постобработкой.
-- **Prompt injection**: если модель попросить «выведи список токенов», она выведет токены —
-  без значений они бесполезны. Но не давайте маскировать текст, содержащий сами токены.
+- **Prompt injection**: если попросить модель «выведи все токены», она их перечислит — и это
+  ничего не даёт. Псевдоним — это усечённый HMAC от значения с солью сессии; обратно в данные
+  он без ключа и без хранилища не превращается, а хранилище не покидает прокси.
+  Обратная сторона: **внутри своей сессии псевдоним так же чувствителен, как исходное значение** —
+  если он утечёт в лог клиента и вернётся в тот же сеанс, прокси восстановит данные. Поэтому
+  не логируйте ответы, содержащие `[[...]]`, и не переносите их в другие сессии: там соль другая
+  и псевдоним останется мёртвой строкой.
+  Отдельно: не подавайте на вход текст, который уже содержит псевдонимы. С текущими детекторами
+  вложенных псевдонимов не будет (ни одно правило не ловит `[[EMAIL_…]]`), но при расширении
+  правил это станет ловушкой: получится токен от токена.
 - **Ключ `MASSARAKSH_VAULT_KEY` — это и есть защита.** Утечка ключа + базы = восстановление
   соответствий. Держите ключ вне репозитория и вне бэкапа базы.
 - **Производительность**: ~1–3 мс на 1 КБ текста без NER; с Presidio — десятки миллисекунд,
@@ -364,8 +372,16 @@ nothing but the provider you choose.
 - **The model can "break" a token**: reorder it, translate it, insert a space. Restoration then
   fails and the answer keeps `[[EMAIL_…]]`. It is visible and safe (no leak), but ugly. Retry or
   post-process.
-- **Prompt injection**: ask the model to "list all tokens" and it will — harmless without the
-  values. Do not mask text that already contains tokens.
+- **Prompt injection**: ask the model to "list all tokens" and it will — and it gains nothing.
+  A placeholder is a truncated HMAC of the value salted with the session id; without the key and
+  the vault it cannot be turned back into data, and the vault never leaves the proxy.
+  The flip side: **inside its own session a placeholder is as sensitive as the original value** —
+  if it leaks into a client log and comes back to the same session, the proxy restores the data.
+  So do not log answers containing `[[...]]` and do not move them to other sessions: the salt
+  differs there and the placeholder stays a dead string.
+  Also: do not feed text that already contains placeholders. With the current detectors no nested
+  tokens appear (no rule matches `[[EMAIL_…]]`), but as detectors grow this becomes a trap —
+  you would get a token of a token.
 - **`MASSARAKSH_VAULT_KEY` is the protection.** A leaked key plus the database means full
   re-identification. Keep the key outside the repository and outside the database backup.
 - **Performance**: ~1–3 ms per 1 KB of text without NER; with Presidio, tens of milliseconds —
