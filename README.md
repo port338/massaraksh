@@ -1,14 +1,23 @@
 # Massaraksh
 
+[![CI](https://github.com/port338/massaraksh/actions/workflows/ci.yml/badge.svg)](https://github.com/port338/massaraksh/actions/workflows/ci.yml)
+![version](https://img.shields.io/badge/version-0.1.0-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
+
 **Русский** · [English](#english)
 
 **Обратимый прокси-обезличиватель для LLM: модель видит псевдонимы, вы — настоящие данные.**
 
+> **Статус: 0.1.0 — ранняя альфа.** Один автор, независимый аудит безопасности не проводился;
+> API и формат хранилища могут меняться. Проект не заменяет оценку соответствия требованиям
+> (152-ФЗ, GDPR и аналогичным). Маскируется только то, что распознали включённые детекторы;
+> полнота зависит от языка текста и настроек.
+
 `massaraksh` встаёт между вашим приложением и любым OpenAI-совместимым API (OpenAI, DeepSeek,
 Anthropic через совместимый шлюз, локальные модели). На пути «туда» он находит персональные
 данные и заменяет их токенами вида `[[EMAIL_e36d48ce]]`, на пути «обратно» — подставляет
-настоящие значения. Провайдер не получает ни почты, ни телефонов, ни карт, ни ИНН — при этом
-ответ остаётся осмысленным и пригодным к использованию.
+настоящие значения. Провайдер получает псевдонимы вместо всего, что распознали детекторы,
+а ответ остаётся осмысленным и пригодным к использованию.
 
 ```
 приложение ──► massaraksh ──► провайдер
@@ -43,12 +52,15 @@ Anthropic через совместимый шлюз, локальные мод�
 - **Правила по типам**: `tokenize` (по умолчанию), `redact` (`[EMAIL]`), `allow`.
 - **Детекторы**: регулярные выражения с валидаторами (Луна для карт, контрольные суммы ИНН/СНИЛС)
   плюс опциональный NER через Microsoft Presidio.
-- **Без утечек**: настоящие значения не попадают в логи; в SQLite — только шифротекст (Fernet).
+- **Значения не пишутся в логи**: в логах только типы и количество срабатываний; в SQLite — только шифротекст (Fernet).
 
 ## Быстрый старт
 
 ```bash
-pip install -e .
+pip install -e .                 # регэкспы и валидаторы; ФИО не маскирует
+# pip install -e ".[ner]"        # + NER (ФИО): Presidio + spaCy
+# python -m spacy download ru_core_news_sm
+
 export MASSARAKSH_VAULT_KEY="$(python -c 'import secrets;print(secrets.token_hex(32))')"
 
 # поднять прокси перед DeepSeek
@@ -57,11 +69,23 @@ massaraksh serve --port 8090 --upstream https://api.deepseek.com/v1
 # клиент: только base_url и ключ
 curl http://127.0.0.1:8090/v1/chat/completions \
   -H "Authorization: Bearer $DEEPSEEK_API_KEY" \
+  -H "Content-Type: application/json" \
   -H "X-Massaraksh-Session: user-42" \
   -d '{"model":"deepseek-chat","messages":[{"role":"user","content":"Напиши Ивану на ivan@example.com"}]}'
 ```
 
-Провайдер получит `[[PERSON_…]]` и `[[EMAIL_…]]`, вы — ответ с настоящим адресом.
+Провайдер получит `[[EMAIL_…]]`; с установленным `.[ner]` — ещё и `[[PERSON_…]]` (без NER имя
+«Ивану» уйдёт как есть). Вы получите ответ с настоящим адресом.
+
+### Что обнаруживается
+
+| Тип | Без `.[ner]` | С `.[ner]` |
+|---|---|---|
+| email, телефон, банковская карта, IBAN, IP, API-ключ, паспорт РФ, ИНН, СНИЛС | да | да |
+| ФИО | нет | да (Presidio + spaCy, язык из `MASSARAKSH_LANG`) |
+
+Полнота обнаружения зависит от текста и языка: это эвристики, а не гарантия. Имя без NER
+не маскируется вовсе, а NER на русском может захватить соседнее слово.
 
 ### Как служба (systemd, user-level)
 
@@ -113,10 +137,10 @@ export MASSARAKSH_LANG=ru                     # теперь это значен
 |---|---|---|
 | `MASSARAKSH_UPSTREAM` | `https://api.openai.com/v1` | адрес провайдера |
 | `MASSARAKSH_UPSTREAM_KEY` | — | ключ провайдера, если клиент его не присылает |
-| `MASSARAKSH_VAULT_KEY` | случайный | мастер-ключ токенов и шифрования хранилища |
+| `MASSARAKSH_VAULT_KEY` | случайный | мастер-ключ токенов и шифрования хранилища; без него ключ новый на каждом старте — старые токены не восстановятся |
 | `MASSARAKSH_VAULT_DB` | память | путь к SQLite для сохранения сессий между рестартами |
 | `MASSARAKSH_TTL` | `3600` | время жизни сессии, секунд |
-| `MASSARAKSH_NER` | `1` | `0` — только регулярные выражения |
+| `MASSARAKSH_NER` | `1` | `0` — только регулярные выражения; `1` работает, только если установлен `.[ner]`, иначе тихо остаются регэкспы |
 | `MASSARAKSH_LANG` | `ru` | язык NER (`en` для английского) |
 | `MASSARAKSH_CLIENT_KEY` | — | если задан, клиенты обязаны прислать `X-Massaraksh-Key` |
 
@@ -136,6 +160,9 @@ export MASSARAKSH_LANG=ru                     # теперь это значен
 
 В ответе приходят заголовки `X-Massaraksh-Entities` (сколько заменено) и `X-Massaraksh-Ms`.
 Сами значения не логируются нигде.
+
+`POST /v1/responses` в 0.1.0 не поддерживается: запрос уходит провайдеру как есть, без маскирования
+(будет закрыт в 0.1.1 — issue MAS-006). Используйте `/v1/chat/completions`.
 
 ## Чем отличается от существующих решений
 
@@ -181,6 +208,12 @@ export MASSARAKSH_LANG=ru                     # теперь это значен
   соответствий. Держите ключ вне репозитория и вне бэкапа базы.
 - **Производительность**: ~1–3 мс на 1 КБ текста без NER; с Presidio — десятки миллисекунд,
   поэтому NER включают на коротких запросах или выносят в отдельный сервис.
+- **Восстановление привязано к сессии и её TTL.** Сессия живёт `MASSARAKSH_TTL` секунд (час по
+  умолчанию); после этого токены не восстановятся. Без `MASSARAKSH_VAULT_DB` хранилище живёт в
+  памяти и пропадает при рестарте; при случайном `MASSARAKSH_VAULT_KEY` — даже с базой.
+- **Это не гарантия соответствия 152-ФЗ или GDPR.** Детекторы эвристические: имя без NER не
+  маскируется, NER может пропустить редкую форму или захватить лишнее слово. Для работы с
+  персональными данными нужна собственная проверка и оценка рисков.
 
 ## Проверено на живой модели
 
@@ -197,7 +230,7 @@ DeepSeek `deepseek-chat` через прокси, текст с именем, п
 
 ```bash
 pip install -e ".[dev]"
-pytest -q      # 20 тестов: детекторы, круговое преобразование, разрезанные токены, прокси
+pytest -q      # 22 теста: детекторы, круговое преобразование, разрезанные токены, прокси
 ```
 
 ## Лицензия
@@ -210,11 +243,15 @@ MIT. См. [LICENSE](LICENSE).
 
 **Reversible PII pseudonymization proxy for LLM APIs: the model sees aliases, you keep the real data.**
 
+> **Status: 0.1.0 — early alpha.** Single maintainer, no independent security audit; the API and the
+> storage format may change. This does not establish compliance with GDPR, 152-FZ or similar laws.
+> Only what the enabled detectors recognize is masked; coverage depends on the language and settings.
+
 `massaraksh` sits between your application and any OpenAI-compatible API (OpenAI, DeepSeek,
 Anthropic through a compatible gateway, local models). On the way out it detects personal data
 and replaces it with tokens such as `[[EMAIL_e36d48ce]]`; on the way back it substitutes the real
-values. The provider never receives emails, phone numbers, card numbers or tax IDs — yet the
-answer remains meaningful and usable.
+values. The provider receives pseudonyms in place of whatever the enabled detectors recognized —
+and the answer stays meaningful and usable.
 
 ```
 app ──► massaraksh ──► provider
@@ -247,12 +284,15 @@ model writes `[[EMAIL_1]]` instead of the address, and the result cannot be show
 - **Per-type policies**: `tokenize` (default), `redact` (`[EMAIL]`), `allow`.
 - **Detectors**: regular expressions with validators (Luhn for cards, checksums for Russian INN and
   SNILS) plus optional NER through Microsoft Presidio.
-- **No leaks**: real values never reach the logs; SQLite stores ciphertext only (Fernet).
+- **No values in logs**: logs carry only types and counts; SQLite stores ciphertext only (Fernet).
 
 ## Quick start
 
 ```bash
-pip install -e .
+pip install -e .                 # regexes and validators; names stay unmasked
+# pip install -e ".[ner]"        # + NER (personal names): Presidio + spaCy
+# python -m spacy download ru_core_news_sm
+
 export MASSARAKSH_VAULT_KEY="$(python -c 'import secrets;print(secrets.token_hex(32))')"
 
 # start the proxy in front of DeepSeek
@@ -261,11 +301,23 @@ massaraksh serve --port 8090 --upstream https://api.deepseek.com/v1
 # client: only base_url and the key
 curl http://127.0.0.1:8090/v1/chat/completions \
   -H "Authorization: Bearer $DEEPSEEK_API_KEY" \
+  -H "Content-Type: application/json" \
   -H "X-Massaraksh-Session: user-42" \
   -d '{"model":"deepseek-chat","messages":[{"role":"user","content":"Write to Ivan at ivan@example.com"}]}'
 ```
 
-The provider receives `[[PERSON_…]]` and `[[EMAIL_…]]`; you get the answer with the real address.
+The provider receives `[[EMAIL_…]]`; with `.[ner]` installed it also gets `[[PERSON_…]]` (without
+NER the name "Ivan" goes through as is). You get the answer with the real address.
+
+### What gets detected
+
+| Type | Without `.[ner]` | With `.[ner]` |
+|---|---|---|
+| email, phone, card, IBAN, IP, API key, Russian passport, INN, SNILS | yes | yes |
+| personal names | no | yes (Presidio + spaCy, language from `MASSARAKSH_LANG`) |
+
+Detection is heuristic, not a guarantee: names are not masked at all without NER, and Russian NER
+may grab an adjacent word.
 
 ### As a service (systemd, user-level)
 
@@ -318,10 +370,10 @@ Russian INN, SNILS and passport numbers.
 |---|---|---|
 | `MASSARAKSH_UPSTREAM` | `https://api.openai.com/v1` | provider endpoint |
 | `MASSARAKSH_UPSTREAM_KEY` | — | provider key used when the client sends none |
-| `MASSARAKSH_VAULT_KEY` | random | master key for tokens and vault encryption |
+| `MASSARAKSH_VAULT_KEY` | random | master key for tokens and vault encryption; without it a new key is generated on every start and old tokens cannot be restored |
 | `MASSARAKSH_VAULT_DB` | in-memory | SQLite path to keep sessions across restarts |
 | `MASSARAKSH_TTL` | `3600` | session lifetime, seconds |
-| `MASSARAKSH_NER` | `1` | `0` — regular expressions only |
+| `MASSARAKSH_NER` | `1` | `0` — regular expressions only; `1` takes effect only when `.[ner]` is installed, otherwise regexes silently remain |
 | `MASSARAKSH_LANG` | `ru` | NER language (`en` for English) |
 | `MASSARAKSH_CLIENT_KEY` | — | if set, clients must send `X-Massaraksh-Key` |
 
@@ -341,6 +393,9 @@ sessions never see each other's tokens.
 
 Responses carry `X-Massaraksh-Entities` (how many substitutions) and `X-Massaraksh-Ms`.
 The values themselves are never logged.
+
+`POST /v1/responses` is not supported in 0.1.0: the request is forwarded as is, without masking
+(it will be closed in 0.1.1 — issue MAS-006). Use `/v1/chat/completions`.
 
 ## How it compares
 
@@ -386,6 +441,12 @@ nothing but the provider you choose.
   re-identification. Keep the key outside the repository and outside the database backup.
 - **Performance**: ~1–3 ms per 1 KB of text without NER; with Presidio, tens of milliseconds —
   enable NER for short prompts or run it as a separate service.
+- **Restoration is tied to the session and its TTL.** A session lives `MASSARAKSH_TTL` seconds (one
+  hour by default); after that tokens cannot be restored. Without `MASSARAKSH_VAULT_DB` the vault
+  is in memory and dies on restart; with a random `MASSARAKSH_VAULT_KEY` — even with the database.
+- **This is not a compliance guarantee for GDPR or 152-FZ.** Detectors are heuristic: without NER a
+  name is not masked, and NER can miss an unusual form or grab an extra word. Working with personal
+  data requires your own review and risk assessment.
 
 ## Verified against a live model
 
@@ -402,7 +463,7 @@ DeepSeek `deepseek-chat` through the proxy, with a name, email, phone, INN and c
 
 ```bash
 pip install -e ".[dev]"
-pytest -q      # 20 tests: detectors, round trip, split tokens, proxy
+pytest -q      # 22 tests: detectors, round trip, split tokens, proxy
 ```
 
 ## License
